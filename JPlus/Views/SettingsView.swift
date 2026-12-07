@@ -119,6 +119,9 @@ struct AboutSection: View {
     var body: some View {
         Section {
             LabeledContent("Version", value: AppInfo.version)
+            if let buildDate = AppInfo.buildDate {
+                LabeledContent("Built", value: AppInfo.detailedDate(buildDate))
+            }
             #if os(macOS)
             if let updater {
                 Toggle("Check for updates automatically", isOn: Binding(

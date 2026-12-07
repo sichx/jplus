@@ -4,6 +4,7 @@ import SwiftUI
 struct JPlusApp: App {
     @State private var session = SessionStore()
     @State private var settings = SettingsStore()
+    @State private var releaseChecker = ReleaseChecker()
     @AppStorage(TextSize.storageKey) private var textSizeStep = TextSize.standardStep
     @AppStorage(AppFont.storageKey) private var appFont = AppFont.standard
     @AppStorage(SidebarSection.hiddenStorageKey) private var hiddenSidebarRaw = ""
@@ -23,9 +24,11 @@ struct JPlusApp: App {
             ContentView()
                 .environment(session)
                 .environment(settings)
+                .environment(releaseChecker)
                 .textSize(step: textSizeStep, font: appFont)
                 .task { await settings.load() }
                 .task { await session.restore() }
+                .task { releaseChecker.start() }
                 .appSettings()
                 #if os(macOS)
                 .frame(minWidth: 480, minHeight: 360)
@@ -86,6 +89,7 @@ struct JPlusApp: App {
             SettingsView()
                 .environment(settings)
                 .environment(session)
+                .environment(releaseChecker)
                 .environment(updater)
         }
         #endif

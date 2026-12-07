@@ -277,6 +277,7 @@ struct HomeView: View {
 
             Divider()
             accountFooter
+            VersionFooterView()
         }
     }
 
@@ -500,7 +501,8 @@ struct HomeView: View {
         }
         #endif
         .padding(.horizontal, 8)
-        .padding(.vertical, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
         .help("Signed in as \(user.displayName)")
     }
 

@@ -27,6 +27,11 @@ struct AccountPickerView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .bottomLeading) {
+            if onCancel == nil {
+                VersionFooterView(floating: true)
+            }
+        }
         .sheet(item: $editing) { account in
             AccountFormView(mode: .edit(account))
                 .environment(session)

@@ -248,13 +248,59 @@ enum AppInfo {
     /// for an Atlassian product.
     static let trademarkNotice = "JPlus is an independent app, not affiliated with or endorsed by Atlassian. Jira and Confluence are trademarks of Atlassian."
 
+    /// Marketing version string, e.g. "1.1.12".
+    static var shortVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+    }
+
     /// "1.0.0 (41)" on iPhone and iPad. The Mac's build number is its version
     /// (Sparkle compares build numbers), so there it's just "1.0.0".
     static var version: String {
         let info = Bundle.main.infoDictionary
-        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let short = shortVersion
         let build = info?["CFBundleVersion"] as? String ?? "?"
         return build == short ? short : "\(short) (\(build))"
+    }
+
+    /// UTC timestamp stamped into BuildInfo.json at build time, falling back
+    /// to the app executable's modification date.
+    static let buildDate: Date? = {
+        struct BuildInfoPayload: Decodable { let builtAt: String }
+        if let url = Bundle.main.url(forResource: "BuildInfo", withExtension: "json"),
+           let data = try? Data(contentsOf: url),
+           let payload = try? JSONDecoder().decode(BuildInfoPayload.self, from: data),
+           let parsed = try? Date(payload.builtAt, strategy: .iso8601) {
+            return parsed
+        }
+        if let execURL = Bundle.main.executableURL,
+           let attrs = try? FileManager.default.attributesOfItem(atPath: execURL.path),
+           let modified = attrs[.modificationDate] as? Date {
+            return modified
+        }
+        return nil
+    }()
+
+    /// Compact date+time for the lower-left footer: "Dec 6, 4:05 PM"
+    /// (adds the year when not in the current calendar year).
+    static func compactDate(_ date: Date, relativeTo now: Date = .now) -> String {
+        let calendar = Calendar.current
+        if calendar.component(.year, from: date) == calendar.component(.year, from: now) {
+            return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+        }
+        return date.formatted(.dateTime.year().month(.abbreviated).day().hour().minute())
+    }
+
+    /// Detailed date+time for popovers and Settings: "Dec 6, 2026 at 4:05 PM".
+    static func detailedDate(_ date: Date) -> String {
+        date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    /// Lower-left version label, e.g. "v1.1.12 · Dec 6, 4:05 PM".
+    static var compactVersionWithBuildDate: String {
+        if let buildDate {
+            return "v\(version) · \(compactDate(buildDate))"
+        }
+        return "v\(version)"
     }
 }
 

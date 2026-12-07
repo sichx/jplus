@@ -93,15 +93,20 @@ NOTES=$(printf '%s\n\nDownload JPlus.dmg, open it and drag JPlus to Applications
 # which on the Mac is the version itself.
 echo "Signing the update and writing $APPCAST…"
 SIGNATURE=$("$SPARKLE_BIN/sign_update" --account "$SPARKLE_KEY_ACCOUNT" "$DMG")
+BUILD_DATE=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("builtAt", ""))' "$APP/Contents/Resources/BuildInfo.json" 2>/dev/null || true)
+BUILD_DATE_TAG=""
+if [[ -n "$BUILD_DATE" ]]; then
+    BUILD_DATE_TAG="      <jplus:buildDate>$BUILD_DATE</jplus:buildDate>"$'\n'
+fi
 cat >"$APPCAST" <<XML
 <?xml version="1.0" encoding="utf-8"?>
-<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:jplus="https://github.com/sichx/jplus-releases">
   <channel>
     <title>JPlus</title>
     <item>
       <title>JPlus $VERSION</title>
       <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
-      <sparkle:version>$BUILD_NUMBER</sparkle:version>
+${BUILD_DATE_TAG}      <sparkle:version>$BUILD_NUMBER</sparkle:version>
       <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>$MINIMUM_OS</sparkle:minimumSystemVersion>
       <description sparkle:format="markdown"><![CDATA[$CHANGES]]></description>
