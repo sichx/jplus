@@ -550,6 +550,11 @@ struct JiraClient: Sendable {
         try await upload(data, filename: filename, mimeType: mimeType, to: "/rest/api/3/issue/\(issueKey)/attachments", xsrfToken: "no-check")
     }
 
+    /// Deletes an attachment from its issue.
+    func deleteAttachment(id: String) async throws {
+        try await delete("/rest/api/3/attachment/\(id)")
+    }
+
     /// Posts one file as `multipart/form-data`, its part named `file`, with
     /// any other `fields` before it. Atlassian refuses uploads without the
     /// XSRF header: Jira documents `no-check` for it, Confluence `nocheck`.

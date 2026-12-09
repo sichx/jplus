@@ -214,6 +214,13 @@ nonisolated final class DemoServer: @unchecked Sendable {
             let id = p[1]
             return attachmentData(id: id, thumbnail: kind == "thumbnail")
         }
+        if let p = match(method, parts, "DELETE rest/api/3/attachment/*") {
+            let id = p[0]
+            guard let owner = state.issues.first(where: { $0.attachments.contains { $0.id == id } }) else {
+                return error(404, "Attachment not found.")
+            }
+            return edit(owner.key) { $0.attachments.removeAll { $0.id == id } }
+        }
 
         // Confluence
         if match(method, parts, "GET wiki/rest/api/search") != nil {

@@ -112,7 +112,7 @@ struct NewTicketView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle("New Ticket")
-        .onDrop(of: MediaImport.acceptedTypes, isTargeted: $isDropTargeted) { providers in
+        .onDrop(of: MediaImport.droppableTypes, isTargeted: $isDropTargeted) { providers in
             Task { await importMedia(from: providers) }
             return true
         }
@@ -151,14 +151,14 @@ struct NewTicketView: View {
                             .scaledFont(.system(size: 34))
                             .foregroundStyle(.secondary)
                         #if os(macOS)
-                        Text("Drop screenshots or videos here")
+                        Text("Drop screenshots, videos or other files here")
                             .scaledFont(.headline)
                         Text("or paste with ⌘V, or choose files. Tip: ⌃⇧⌘4 captures a region to the clipboard, ⇧⌘5 records the screen.")
                             .scaledFont(.callout)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                         #else
-                        Text("Add screenshots or videos")
+                        Text("Add screenshots, videos or files")
                             .scaledFont(.headline)
                         Text("Choose them from Photos or Files, or paste one you've copied.")
                             .scaledFont(.callout)
@@ -355,7 +355,12 @@ struct NewTicketView: View {
     private var createTitle: String {
         switch attachments.count {
         case 0: "Create Ticket"
-        case 1: attachments[0].isVideo ? "Create Ticket with Video" : "Create Ticket with Screenshot"
+        case 1:
+            switch attachments[0].media {
+            case .image: "Create Ticket with Screenshot"
+            case .video: "Create Ticket with Video"
+            case .file: "Create Ticket with Attachment"
+            }
         default: "Create Ticket with \(attachments.count) Attachments"
         }
     }
@@ -515,7 +520,7 @@ struct NewTicketView: View {
                 Task {
                     let found = await MediaImport.loadFromPasteboard()
                     if found.isEmpty {
-                        errorMessage = "The clipboard image or video couldn't be read."
+                        errorMessage = "The clipboard file, image or video couldn't be read."
                     } else {
                         add(found)
                     }
@@ -538,7 +543,7 @@ struct NewTicketView: View {
         guard !isCreating else { return }
         let found = await MediaImport.load(from: providers)
         if found.isEmpty {
-            errorMessage = "That doesn't look like an image or video."
+            errorMessage = "That couldn't be read as a file."
         } else {
             add(found)
         }
@@ -615,7 +620,7 @@ struct NewTicketView: View {
         var failures: [String] = []
         for (index, attachment) in attachments.enumerated() {
             progress = attachments.count == 1
-                ? "Uploading \(attachment.isVideo ? "video" : "screenshot") to \(created.key)…"
+                ? "Uploading \(attachment.kindNoun) to \(created.key)…"
                 : "Uploading \(index + 1) of \(attachments.count) to \(created.key)…"
             do {
                 let data = try await attachment.contents()

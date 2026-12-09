@@ -4,8 +4,8 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Photos (iOS), Choose… and Paste buttons that pick images and videos,
-/// several at a time. Meant to sit in an `HStack`.
+/// Photos (iOS), Choose… and Paste buttons that pick images, videos and
+/// any other files, several at a time. Meant to sit in an `HStack`.
 struct AddMediaButtons: View {
     /// Called with what was picked; never with an empty list.
     let onAdd: ([PendingAttachment]) -> Void
@@ -32,14 +32,14 @@ struct AddMediaButtons: View {
         }
         #endif
         Button("Choose…", systemImage: "paperclip") { showingFileImporter = true }
-            .help("Add images or videos from files")
+            .help("Add files")
             .fileImporter(isPresented: $showingFileImporter, allowedContentTypes: MediaImport.pickableTypes,
                           allowsMultipleSelection: true) { result in
                 guard case .success(let urls) = result else { return }
                 Task {
                     deliver(await MediaImport.load(urls: urls),
-                            failureMessage: urls.count == 1 ? "That file isn't an image or video the app can read."
-                                                            : "None of those files are images or videos the app can read.")
+                            failureMessage: urls.count == 1 ? "That file couldn't be read."
+                                                            : "None of those files could be read.")
                 }
             }
         pasteButton
@@ -50,10 +50,10 @@ struct AddMediaButtons: View {
         let button = Button("Paste", systemImage: "doc.on.clipboard") {
             Task {
                 deliver(await MediaImport.loadFromPasteboard(),
-                        failureMessage: "The clipboard doesn't contain an image or video.")
+                        failureMessage: "The clipboard doesn't contain a file, image or video.")
             }
         }
-        .help("Add an image or video from the clipboard")
+        .help("Add a file, image or video from the clipboard")
         if pasteShortcut {
             button.keyboardShortcut("v", modifiers: [.command, .shift])
         } else {
@@ -91,7 +91,7 @@ struct AddMediaButtons: View {
     #endif
 }
 
-/// One image or video waiting to be attached: a thumbnail with its name,
+/// One file waiting to be attached: a thumbnail with its name,
 /// size and a remove button.
 struct PendingAttachmentTile: View {
     let attachment: PendingAttachment
@@ -108,7 +108,7 @@ struct PendingAttachmentTile: View {
                         .resizable()
                         .aspectRatio(contentMode: .fill)
                 } else {
-                    Image(systemName: attachment.isVideo ? "film" : "photo")
+                    Image(systemName: attachment.symbolName)
                         .scaledFont(.title2)
                         .foregroundStyle(.secondary)
                 }

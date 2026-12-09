@@ -790,7 +790,10 @@ private struct ConfluenceFileView: View {
 
 extension JiraIssue.Attachment {
     /// SF Symbol for the kind of file.
-    var symbolName: String {
+    var symbolName: String { Self.symbolName(mimeType: mimeType, filename: filename) }
+
+    /// SF Symbol for a file of this MIME type and name.
+    nonisolated static func symbolName(mimeType: String?, filename: String) -> String {
         let type = mimeType ?? ""
         if type.hasPrefix("image/") { return "photo" }
         if type.hasPrefix("video/") { return "film" }

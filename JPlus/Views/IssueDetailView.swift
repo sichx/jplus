@@ -479,12 +479,13 @@ private struct IssueDetailsPane: View {
     }
 }
 
-/// Every file attached to the issue, newest first. Click one to preview it.
-/// Images and videos dropped here, pasted or chosen are uploaded straight away.
+/// Every file attached to the issue, newest first. Click one to preview it,
+/// or delete it from its row. Files dropped here, pasted or chosen are
+/// uploaded straight away.
 private struct AttachmentList: View {
     let issueKey: String
     let attachments: [JiraIssue.Attachment]
-    /// Called after an upload, to reload the issue.
+    /// Called after an upload or delete, to reload the issue.
     let onChanged: () async -> Void
 
     @Environment(SessionStore.self) private var session
@@ -492,6 +493,11 @@ private struct AttachmentList: View {
     @State private var uploading: [PendingAttachment] = []
     @State private var isDropTargeted = false
     @State private var uploadError: String?
+    /// The attachment waiting for the user to confirm its deletion.
+    @State private var confirmingDeletion: JiraIssue.Attachment?
+    /// Attachments being deleted, shown dimmed until the issue reloads without them.
+    @State private var deleting: Set<String> = []
+    @State private var deleteError: String?
 
     private var newestFirst: [JiraIssue.Attachment] {
         attachments.sorted { ($0.created ?? .distantPast) > ($1.created ?? .distantPast) }
@@ -523,7 +529,9 @@ private struct AttachmentList: View {
                     UploadingRow(attachment: pending)
                 }
                 ForEach(newestFirst) { attachment in
-                    AttachmentRow(attachment: attachment)
+                    AttachmentRow(attachment: attachment, isDeleting: deleting.contains(attachment.id)) {
+                        confirmingDeletion = attachment
+                    }
                 }
             }
             .padding(.horizontal, -6)
@@ -537,11 +545,11 @@ private struct AttachmentList: View {
             }
         }
         .animation(.easeInOut(duration: 0.15), value: isDropTargeted)
-        .onDrop(of: MediaImport.acceptedTypes, isTargeted: $isDropTargeted) { providers in
+        .onDrop(of: MediaImport.droppableTypes, isTargeted: $isDropTargeted) { providers in
             Task {
                 let found = await MediaImport.load(from: providers)
                 if found.isEmpty {
-                    uploadError = "That doesn't look like an image or video."
+                    uploadError = "That couldn't be read as a file."
                 } else {
                     upload(found)
                 }
@@ -556,14 +564,49 @@ private struct AttachmentList: View {
         } message: {
             Text(uploadError ?? "")
         }
+        .confirmationDialog(
+            "Delete \(confirmingDeletion?.filename ?? "attachment")?",
+            isPresented: Binding(
+                get: { confirmingDeletion != nil },
+                set: { if !$0 { confirmingDeletion = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: confirmingDeletion
+        ) { attachment in
+            Button("Delete", role: .destructive) { delete(attachment) }
+        } message: { _ in
+            Text("It's removed from \(issueKey) for everyone. This can't be undone.")
+        }
+        .alert("Couldn't Delete Attachment", isPresented: Binding(
+            get: { deleteError != nil },
+            set: { if !$0 { deleteError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(deleteError ?? "")
+        }
     }
 
     private var dropHint: String {
         #if os(macOS)
-        "Drop images or videos here to attach them."
+        "Drop files here to attach them."
         #else
-        "Add images or videos from Photos, Files or the clipboard."
+        "Add photos, files or something you've copied."
         #endif
+    }
+
+    private func delete(_ attachment: JiraIssue.Attachment) {
+        guard let client = session.client, !deleting.contains(attachment.id) else { return }
+        deleting.insert(attachment.id)
+        Task {
+            do {
+                try await client.deleteAttachment(id: attachment.id)
+                await onChanged()
+            } catch {
+                deleteError = "\(attachment.filename): \(error.localizedDescription)"
+            }
+            deleting.remove(attachment.id)
+        }
     }
 
     private func upload(_ items: [PendingAttachment]) {
@@ -590,7 +633,7 @@ private struct AttachmentList: View {
     }
 }
 
-/// An image or video being uploaded, in place of its row until it's on the issue.
+/// A file being uploaded, in place of its row until it's on the issue.
 private struct UploadingRow: View {
     let attachment: PendingAttachment
 
@@ -604,7 +647,7 @@ private struct UploadingRow: View {
                         .resizable()
                         .aspectRatio(contentMode: .fill)
                 } else {
-                    Image(systemName: attachment.isVideo ? "film" : "photo")
+                    Image(systemName: attachment.symbolName)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(.quaternary.opacity(0.5))
@@ -632,6 +675,9 @@ private struct UploadingRow: View {
 
 private struct AttachmentRow: View {
     let attachment: JiraIssue.Attachment
+    let isDeleting: Bool
+    /// Asks to delete the attachment; the list confirms first.
+    let onDelete: () -> Void
 
     @Environment(\.adfMedia) private var media
     @State private var thumbnail: PlatformImage?
@@ -639,6 +685,32 @@ private struct AttachmentRow: View {
     @State private var isHovered = false
 
     var body: some View {
+        HStack(spacing: 0) {
+            previewButton
+            #if os(macOS)
+            if isHovered && !isDeleting {
+                Button(action: onDelete) {
+                    Image(systemName: "trash")
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Delete \(attachment.filename)")
+            }
+            #endif
+        }
+        .background(isHovered ? Color.primary.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .onHover { isHovered = $0 }
+        .opacity(isDeleting ? 0.5 : 1)
+        .disabled(isDeleting)
+        .contextMenu {
+            Button("Delete…", systemImage: "trash", role: .destructive, action: onDelete)
+        }
+    }
+
+    private var previewButton: some View {
         Button {
             guard let media else { return }
             Task {
@@ -658,18 +730,16 @@ private struct AttachmentRow: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                if isOpening {
+                if isOpening || isDeleting {
                     ProgressView().controlSize(.small)
                 }
             }
             .scaledFont(.callout)
             .padding(6)
             .contentShape(Rectangle())
-            .background(isHovered ? Color.primary.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
         .disabled(isOpening)
-        .onHover { isHovered = $0 }
         .help("Preview \(attachment.filename)")
         .task(id: attachment.id) {
             guard attachment.isImage, let media else { return }
