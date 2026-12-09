@@ -37,15 +37,25 @@ final class IssueQuery {
     private var generation = 0
     /// Asked for with each page, so issues come with their pull requests.
     private var developmentFieldID: String?
+    /// For the GraphQL gateway, which has live pull-request summaries.
+    private var cloudId: String?
+    /// Fetching live pull-request summaries for the pages loaded so far.
+    private var pullRequestRefresh: Task<Void, Never>?
 
     /// Replaces the current results with the first page of `jql`. With
     /// `keepingResults`, the current issues stay listed until that page
     /// arrives, so a list can reload in place instead of flashing empty.
-    func run(_ jql: String, using client: JiraClient, keepingResults: Bool = false, developmentFieldID: String? = nil) async {
+    /// The Development field (`developmentFieldID`) gives each issue a pull
+    /// request state right away, but it's a cache Jira often leaves stale;
+    /// with `cloudId`, each page's states are then replaced with live ones.
+    func run(_ jql: String, using client: JiraClient, keepingResults: Bool = false, developmentFieldID: String? = nil, cloudId: String? = nil) async {
         generation += 1
         let myGeneration = generation
+        pullRequestRefresh?.cancel()
+        pullRequestRefresh = nil
         self.jql = jql
         self.developmentFieldID = developmentFieldID
+        self.cloudId = cloudId
         if !keepingResults { issues = [] }
         nextPageToken = nil
         hasMore = false
@@ -74,6 +84,7 @@ final class IssueQuery {
                 issues += page.issues
                 nextPageToken = page.nextPageToken
                 hasMore = page.nextPageToken != nil && page.isLast != true
+                refreshPullRequests(in: page.issues, generation: generation, using: client)
             }
         } catch where error.isCancellation {
             // Not run as far as the screen is concerned: it runs again when it reappears.
@@ -105,5 +116,38 @@ final class IssueQuery {
         issues = accumulated
         nextPageToken = token
         hasMore = token != nil && lastIsLast != true
+        refreshPullRequests(in: accumulated, generation: generation, using: client)
+    }
+
+    /// Replaces the pull request states of `page` with live ones, a batch of
+    /// issues per request. A batch that fails keeps the Development field's.
+    private func refreshPullRequests(in page: [IssueSummary], generation: Int, using client: JiraClient) {
+        guard developmentFieldID != nil, let cloudId, !page.isEmpty else { return }
+        let keys = page.map(\.key)
+        let previous = pullRequestRefresh
+        pullRequestRefresh = Task { [weak self] in
+            await previous?.value
+            for start in stride(from: 0, to: keys.count, by: JiraClient.pullRequestSummaryBatchSize) {
+                guard !Task.isCancelled else { return }
+                let batch = Array(keys[start..<min(start + JiraClient.pullRequestSummaryBatchSize, keys.count)])
+                guard let summaries = try? await client.pullRequestSummaries(keys: batch, cloudId: cloudId) else { continue }
+                self?.apply(summaries, generation: generation)
+            }
+        }
+    }
+
+    private func apply(_ summaries: [String: PullRequestSummary?], generation: Int) {
+        guard generation == self.generation else { return }
+        var updated = issues
+        var changed = false
+        for index in updated.indices {
+            let issue = updated[index]
+            guard let summary = summaries[issue.key], issue.fields.pullRequests != summary else { continue }
+            var fields = issue.fields
+            fields.pullRequests = summary
+            updated[index] = IssueSummary(id: issue.id, key: issue.key, fields: fields)
+            changed = true
+        }
+        if changed { issues = updated }
     }
 }

@@ -64,6 +64,6 @@ struct SpaceIssuesView: View {
 
     private func run() async {
         guard let client = session.client else { return }
-        await query.run(jql, using: client, developmentFieldID: try? await session.developmentFieldID())
+        await query.run(jql, using: client, developmentFieldID: try? await session.developmentFieldID(), cloudId: try? await session.cloudId())
     }
 }

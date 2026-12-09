@@ -724,6 +724,37 @@ struct JiraClient: Sendable {
         return result
     }
 
+    /// Most issues `pullRequestSummaries` takes in one request.
+    static let pullRequestSummaryBatchSize = 100
+
+    /// Live pull-request summaries for up to `pullRequestSummaryBatchSize`
+    /// issues, keyed by issue key; an issue with none maps to nil. The
+    /// Development field in searches is a cache that is often stale and
+    /// leaves pull requests out, so lists correct it with this.
+    func pullRequestSummaries(keys: [String], cloudId: String) async throws -> [String: PullRequestSummary?] {
+        let query = """
+        query JPlusPullRequestSummaries($cloudId: ID!, $keys: [String!]!) {
+          jira {
+            issuesByKey(cloudId: $cloudId, keys: $keys) {
+              key
+              devSummary { pullrequest { overall { count state stateCount } } }
+            }
+          }
+        }
+        """
+        let response: PullRequestSummariesResponse = try await graphQL(
+            operationName: "JPlusPullRequestSummaries",
+            query: query,
+            variables: ["cloudId": cloudId, "keys": keys]
+        )
+        var result: [String: PullRequestSummary?] = [:]
+        for issue in response.data?.jira?.issuesByKey ?? [] {
+            guard let issue else { continue }
+            result[issue.key] = PullRequestSummary(overall: issue.devSummary?.pullrequest?.overall)
+        }
+        return result
+    }
+
     /// Designs linked to an issue (Jira's "Designs" panel, filled by Figma for
     /// Jira) and the media file id of each attachment. Neither is in REST.
     /// A field that fails comes back empty as long as the other one loaded.

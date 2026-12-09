@@ -146,6 +146,13 @@ nonisolated struct PullRequestSummary: Hashable, Sendable {
         }
     }
 
+    /// From the GraphQL gateway's `devSummary.pullrequest.overall`; nil when
+    /// the issue has no pull requests.
+    init?(overall: PullRequestSummariesResponse.Overall?) {
+        guard let overall, let count = overall.count, count > 0 else { return nil }
+        self.init(state: .init(raw: overall.state), count: count, stateCount: overall.stateCount ?? count)
+    }
+
     private init(state: IssueDevelopment.PullRequest.Status, count: Int, stateCount: Int) {
         self.state = state
         self.count = count
@@ -176,5 +183,28 @@ nonisolated struct PullRequestSummary: Hashable, Sendable {
               let stateCount = Int(match.2), stateCount > 0
         else { return nil }
         return PullRequestSummary(state: .init(raw: String(match.1)), count: stateCount, stateCount: stateCount)
+    }
+}
+
+/// Wire shape of the `JPlusPullRequestSummaries` GraphQL query. Missing
+/// issues come back as nulls in `issuesByKey`.
+nonisolated struct PullRequestSummariesResponse: Decodable, Sendable {
+    let data: DataField?
+
+    nonisolated struct DataField: Decodable, Sendable { let jira: Jira? }
+    nonisolated struct Jira: Decodable, Sendable { let issuesByKey: [Issue?]? }
+
+    nonisolated struct Issue: Decodable, Sendable {
+        let key: String
+        let devSummary: DevSummary?
+    }
+
+    nonisolated struct DevSummary: Decodable, Sendable { let pullrequest: Container? }
+    nonisolated struct Container: Decodable, Sendable { let overall: Overall? }
+
+    nonisolated struct Overall: Decodable, Sendable {
+        let count: Int?
+        let state: String?
+        let stateCount: Int?
     }
 }
